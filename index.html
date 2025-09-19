@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Car Data Visualization</title>
+    <script src="https://d3js.org/d3.v3.min.js"></script>
+    <style> /* CSS Styles */
+        body {
+            font-family: 'Arial', sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f4f4f9;
+            color: #333;
+        }
+        header {
+            background-color: #007bff;
+            color: white;
+            padding: 20px;
+            text-align: center;
+            font-size: 24px;
+            font-weight: bold;
+        }
+        #controls {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin: 20px;
+            padding: 10px;
+            background-color: #ffffff;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            border-radius: 8px;
+        }
+        select, button {
+            padding: 10px 15px;
+            font-size: 16px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+        select:focus, button:focus {
+            border-color: #007bff;
+            box-shadow: 0 0 5px rgba(0, 123, 255, 0.5);
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        #chart {
+            margin: 20px auto;
+            width: 90%;
+            max-width: 1200px;
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+<body>
+    <header>Car Data Visualization</header>
+    <div id="controls">
+        <select id="make-select">
+            <option value="">Select Make</option>
+        </select>
+        <select id="body-style-select" disabled>
+            <option value="">Select Body Style</option>
+        </select>
+        <button id="filter-btn" disabled>Filter</button>
+    </div>
+    <div id="chart"></div>
+
+    <script>
+        let carData = [];
+
+        // Load car data and populate dropdowns
+        fetch('car3.json')
+            .then(response => response.json())
+            .then(data => {
+                carData = data;
+                populateMakeOptions();
+            })
+            .catch(error => console.error('Error loading car data:', error));
+
+        function populateMakeOptions() {
+        // fill the make dropdown with unique makes from the data
+            const makeSelect = document.getElementById('make-select');
+            const makes = [...new Set(carData.map(car => car.make))];
+            makes.forEach(make => {
+                const option = document.createElement('option');
+                option.value = make;
+                option.textContent = make;
+                makeSelect.appendChild(option);
+            });
+        }
+
+        function populateBodyStyleOptions(selectedMake) {
+        // fill the body style dropdown with unique body styles for the selected make
+            const bodyStyleSelect = document.getElementById('body-style-select');
+            bodyStyleSelect.innerHTML = '<option value="">Select Body Style</option>';
+            const bodyStyles = [...new Set(
+                carData
+                    .filter(car => car.make === selectedMake)
+                    .flatMap(car => JSON.parse(car.body_styles))
+            )];
+            bodyStyles.forEach(style => {
+                const option = document.createElement('option');
+                option.value = style;
+                option.textContent = style;
+                bodyStyleSelect.appendChild(option);
+            });
+            bodyStyleSelect.disabled = bodyStyles.length === 0;
+        }
+
+        // Event listeners for dropdowns
+        document.getElementById('make-select').addEventListener('change', () => {
+            const selectedMake = document.getElementById('make-select').value;
+            if (selectedMake) {
+                populateBodyStyleOptions(selectedMake);
+                document.getElementById('filter-btn').disabled = false;
+            } else {
+                document.getElementById('body-style-select').innerHTML = '<option value="">Select Body Style</option>';
+                document.getElementById('body-style-select').disabled = true;
+                document.getElementById('filter-btn').disabled = true;
+            }
+        });
+        
+        // Event listener for filter button
+        document.getElementById('filter-btn').addEventListener('click', () => {
+            const selectedMake = document.getElementById('make-select').value;
+            const selectedBodyStyle = document.getElementById('body-style-select').value;
+
+            const filteredCars = carData.filter(car => 
+                (!selectedMake || car.make === selectedMake) &&
+                (!selectedBodyStyle || JSON.parse(car.body_styles).includes(selectedBodyStyle))
+            );
+
+            const yearCounts = filteredCars.reduce((acc, car) => {
+                acc[car.year] = (acc[car.year] || 0) + 1;
+                return acc;
+            }, {});
+
+            drawBarChart(yearCounts);
+        });
+
+        // Function to draw the bar chart
+        function drawBarChart(yearCounts) {
+            const margin = { top: 50, bottom: 150, left: 50, right: 50 };
+            const width = (window.innerWidth - margin.left - margin.right - 380) * 0.8; // Réduction de la largeur à 80% de la fenêtre
+            const height = (window.innerHeight - margin.top - margin.bottom) * 0.6; // Réduction de la hauteur à 60% de la fenêtre
+
+            // Clear previous chart
+            document.getElementById('chart').innerHTML = '';
+
+            // Create SVG container
+            const svg = d3.select("#chart")
+                .append("svg")
+                .attr("width", width + margin.left + margin.right)
+                .attr("height", height + margin.top + margin.bottom)
+                .append("g")
+                .attr("transform", "translate(" + margin.left + "," + margin.top + ")");
+
+            // Create bars
+            const data = Object.entries(yearCounts).map(([year, count]) => ({ year, count }));
+
+            //Create X and Y scales
+            const x = d3.scale.ordinal()
+                .domain(data.map(d => d.year))
+                .rangeRoundBands([0, width], 0.1);
+
+            const y = d3.scale.linear()
+                .domain([0, d3.max(data, d => Math.ceil(d.count))]) // Arrondi au nombre entier supérieur
+                .range([height, 0]);
+
+            const xAxis = d3.svg.axis()
+                .scale(x)
+                .orient("bottom");
+
+            const yAxis = d3.svg.axis()
+                .scale(y)
+                .orient("left")
+                .ticks(d3.max(data, d => Math.ceil(d.count))) // Affiche uniquement des nombres entiers
+                .tickFormat(d => d); // Garde les nombres entiers
+
+            // Add axes to SVG
+            svg.append("g")
+                .attr("class", "x-axis")
+                .attr("transform", "translate(0," + height + ")")
+                .call(xAxis)
+                .selectAll("text")
+                .style("text-anchor", "end")
+                .attr("dx", "-0.8em")
+                .attr("dy", "0.15em")
+                .attr("transform", "rotate(-45)");
+
+            
+            svg.append("g")
+                .attr("class", "y-axis")
+                .call(yAxis)
+                .append("text")
+                .attr("transform", "rotate(-90)")
+                .attr("y", -40)
+                .attr("x", -height / 2 + 20) 
+                .attr("dy", ".71em")
+                .style("text-anchor", "middle")
+                .text("Count");
+
+            const colorScale = d3.scale.ordinal()
+                .domain(data.map(d => d.year))
+                .range(d3.scale.category10().range());
+
+            // Add bars with animation
+            svg.selectAll(".bar")
+                .data(data)
+                .enter()
+                .append("rect")
+                .attr("class", "bar")
+                .attr("x", d => x(d.year))
+                .attr("y", height) 
+                .attr("height", 0)
+                .attr("width", x.rangeBand())
+                .attr("fill", d => colorScale(d.year))
+                .on("mouseover", (d) => {
+    // Filter vehicles matching the year and selected filters
+                    const selectedMake = document.getElementById('make-select').value;
+                    const selectedBodyStyle = document.getElementById('body-style-select').value;
+
+                    // Log for debugging
+                    console.log("Debug info:");
+                    console.log("Year selected:", d.year);
+                    console.log("Make selected:", selectedMake);
+                    console.log("Body style selected:", selectedBodyStyle);
+                    console.log("Total cars in data:", carData.length);
+
+                    // Filter vehicles matching the year and selected filters
+                    const filteredVehicles = carData.filter(car => {
+                    try {
+                        const bodyStyles = Array.isArray(car.body_styles) ? car.body_styles : JSON.parse(car.body_styles);
+
+                        // Log for debugging
+                        if (car.year == d.year) {
+                            console.log("Car found with matching year:", car);
+                        }
+
+                        return car.year == d.year &&
+                            (!selectedMake || car.make === selectedMake) &&
+                            (!selectedBodyStyle || bodyStyles.includes(selectedBodyStyle));
+                    } catch (error) {
+                                    console.error("Error in filtering:", error);
+                                    console.log("Problematic car data:", car);
+                                    return false;
+                                }
+                            });
+            
+                console.log("Filtered vehicles count:", filteredVehicles.length);
+
+                // if no vehicles found, show message
+                    if (filteredVehicles.length === 0) {
+                        const vehicleInfo = document.getElementById('vehicle-info');
+                        vehicleInfo.innerHTML = `<strong>No vehicles found for year ${d.year}</strong>`;
+                        vehicleInfo.style.display = 'block';
+                        return;
+                    }
+                
+                    // Construct the vehicle details HTML
+                    const vehicleDetails = filteredVehicles.map(car => {
+                        try {
+                            const bodyStyles = Array.isArray(car.body_styles) ? car.body_styles : JSON.parse(car.body_styles);
+                            return `<div style="margin-bottom: 10px;"><strong>Model:</strong> ${car.model || 'N/A'}<br><strong>Make:</strong> ${car.make || 'N/A'}<br><strong>Body Style:</strong> ${bodyStyles.join(", ") || 'N/A'}<br><strong>Year:</strong> ${car.year || 'N/A'}</div>`;
+                        } catch (error) {
+                            console.error("Error generating vehicle details:", error);
+                            return `<div>Error displaying vehicle information</div>`;
+                        }
+                    }).join("");
+                
+                    // Show the vehicle information
+                    const vehicleInfo = document.getElementById('vehicle-info');
+                    vehicleInfo.innerHTML = `<strong>Filtered Vehicles (${filteredVehicles.length}):</strong><br><br>${vehicleDetails}`;
+                    vehicleInfo.style.display = 'block';
+                })  
+
+                .transition() // Add transition for animation
+                .duration(1000) // time of the animation
+                .attr("y", d => y(d.count)) // adjust y position
+                .attr("height", d => height - y(d.count)); // Adjust the height of the bar
+
+        // Add labels
+        svg.append("text")
+            .attr("class", "x-axis-label")
+            .attr("x", width / 2)
+            .attr("y", height + margin.bottom - 60) 
+            .style("text-anchor", "middle")
+            .text("Years");
+
+            
+        }
+    </script>
+    <div id="vehicle-info" style="position: absolute; top: 50%; left: 20px; transform: translateY(-50%); background-color: white; padding: 15px; border: 1px solid #007bff; border-radius: 8px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2); max-width: 300px; max-height: 400px; overflow-y: auto; display: none; z-index: 1000;"></div>
+</body>
+</html>
